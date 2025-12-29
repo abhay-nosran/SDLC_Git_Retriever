@@ -1,11 +1,15 @@
 from abc import ABC, abstractmethod
-from typing import Dict, Any, Optional, List
+from typing import Any, Dict, List, Optional
 
 
-class Node(ABC):
+# ----------------------------
+# Base: Git Object Nodes Only
+# ----------------------------
+
+class GitObjectNode(ABC):
     """
-    Base class for all Git graph nodes.
-    Identity is defined strictly by `hash`.
+    Base class for immutable Git object nodes.
+    Identity is defined by (node_type, hash).
     """
 
     def __init__(self, hash: str):
@@ -14,24 +18,30 @@ class Node(ABC):
     @property
     @abstractmethod
     def node_type(self) -> str:
-        """Return node type: commit | tree | blob"""
         pass
 
     def to_dict(self) -> Dict[str, Any]:
-        """Serialize common fields"""
         return {
             "type": self.node_type,
             "hash": self.hash,
         }
 
     def __eq__(self, other: object) -> bool:
-        return isinstance(other, Node) and self.hash == other.hash
+        return (
+            isinstance(other, GitObjectNode)
+            and self.node_type == other.node_type
+            and self.hash == other.hash
+        )
 
     def __hash__(self) -> int:
-        return hash(self.hash)
+        return hash((self.node_type, self.hash))
 
 
-class CommitNode(Node):
+# ----------------------------
+# Commit
+# ----------------------------
+
+class CommitNode(GitObjectNode):
     def __init__(
         self,
         hash: str,
@@ -75,26 +85,41 @@ class CommitNode(Node):
         return data
 
 
-class TreeNode(Node):
-    def __init__(self, hash: str):
+# ----------------------------
+# Tree
+# ----------------------------
+
+class TreeNode(GitObjectNode):
+    def __init__(self, hash: str, entry_count: Optional[int] = None):
         super().__init__(hash)
+        self.entry_count = entry_count
 
     @property
     def node_type(self) -> str:
         return "tree"
 
     def to_dict(self) -> Dict[str, Any]:
-        return super().to_dict()
+        data = super().to_dict()
+        data.update({"entry_count": self.entry_count})
+        return data
 
 
-class BlobNode(Node):
+# ----------------------------
+# Blob
+# ----------------------------
+
+class BlobNode(GitObjectNode):
     def __init__(
         self,
         hash: str,
         size: Optional[int] = None,
+        is_binary: Optional[bool] = None,
+        mime: Optional[str] = None,
     ):
         super().__init__(hash)
         self.size = size
+        self.is_binary = is_binary
+        self.mime = mime
 
     @property
     def node_type(self) -> str:
@@ -105,6 +130,70 @@ class BlobNode(Node):
         data.update(
             {
                 "size": self.size,
+                "is_binary": self.is_binary,
+                "mime": self.mime,
             }
         )
         return data
+
+
+# ----------------------------
+# Non-Git Structural Nodes
+# ----------------------------
+
+class FileNode:
+    """
+    Logical file path.
+    Identity is defined strictly by path.
+    """
+
+    def __init__(self, path: str):
+        self.path = path
+
+    @property
+    def node_type(self) -> str:
+        return "file"
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "type": self.node_type,
+            "path": self.path,
+        }
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, FileNode) and self.path == other.path
+
+    def __hash__(self) -> int:
+        return hash(self.path)
+
+
+class BlobAppearanceNode:
+    """
+    Represents (blob, commit, path).
+    Contextual placement of a blob.
+    """
+
+    def __init__(self, blob_hash: str, commit_hash: str, path: str):
+        self.blob_hash = blob_hash
+        self.commit_hash = commit_hash
+        self.path = path
+        self.id = f"{blob_hash}@{commit_hash}@{path}"
+
+    @property
+    def node_type(self) -> str:
+        return "blob_appearance"
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "type": self.node_type,
+            "id": self.id,
+            "blob_hash": self.blob_hash,
+            "commit_hash": self.commit_hash,
+            "path": self.path,
+        }
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, BlobAppearanceNode) and self.id == other.id
+
+    def __hash__(self) -> int:
+        return hash(self.id)

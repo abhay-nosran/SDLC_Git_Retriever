@@ -1,8 +1,9 @@
 import subprocess
 from typing import List, Tuple
-from nodes import CommitNode 
+from nodes import CommitNode
 
-def parse_commit(commit_hash: str, repo_dir: str = "git") -> Tuple[CommitNode, List[str]]:
+
+def parse_commit(commit_hash: str, repo_dir: str = "git") -> Tuple[CommitNode, List[Tuple[str, str]]]:
     result = subprocess.run(
         ["git", "-C", repo_dir, "cat-file", "-p", commit_hash],
         capture_output=True,
@@ -29,18 +30,25 @@ def parse_commit(commit_hash: str, repo_dir: str = "git") -> Tuple[CommitNode, L
             parent_hashes.append(line.split()[1])
 
         elif line.startswith("author "):
-            author = line[len("author "):]
-            author_time = int(author.rsplit(" ", 1)[1])
+            raw = line[len("author "):]
+            parts = raw.rsplit(" ", 2)
+            author = parts[0]
+            author_time = int(parts[1])
 
         elif line.startswith("committer "):
-            committer = line[len("committer "):]
-            commit_time = int(committer.rsplit(" ", 1)[1])
+            raw = line[len("committer "):]
+            parts = raw.rsplit(" ", 2)
+            committer = parts[0]
+            commit_time = int(parts[1])
 
         elif line == "":
             message_lines = lines[i + 1 :]
             break
 
         i += 1
+
+    if tree_hash is None:
+        raise RuntimeError(f"Commit {commit_hash} has no tree")
 
     node = CommitNode(
         hash=commit_hash,
@@ -51,9 +59,14 @@ def parse_commit(commit_hash: str, repo_dir: str = "git") -> Tuple[CommitNode, L
         author_time=author_time,
         commit_time=commit_time,
         message="\n".join(message_lines).strip(),
-        signed=False,
+        signed=False,  # gpgsig intentionally ignored in Phase 1
     )
 
-    reachable_hashes = parent_hashes + [tree_hash]
+    reachable: List[Tuple[str, str]] = []
 
-    return node, reachable_hashes
+    for parent in parent_hashes:
+        reachable.append((parent, "HAS_PARENT"))
+
+    reachable.append((tree_hash, "POINTS_TO_TREE"))
+
+    return node, reachable
